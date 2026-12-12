@@ -1,0 +1,45 @@
+name: Verify baker-rust Wolfi recipe
+on:
+  push:
+    branches: [codex/verify-baker-rust]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'arthurhoch/os'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and test the recipe with the public Wolfi repository
+        run: |
+          docker run --rm --privileged --entrypoint sh -v "$PWD:/work" -w /work ghcr.io/wolfi-dev/sdk:latest -ec '
+            arch=$(uname -m)
+            mkdir -p baker-rust packages
+            melange keygen local-melange.rsa
+            set -- --arch "$arch" --pipeline-dirs ./pipelines \
+              --repository-append https://packages.wolfi.dev/os \
+              --keyring-append https://packages.wolfi.dev/os/wolfi-signing.rsa.pub \
+              --keyring-append local-melange.rsa.pub --source-dir ./baker-rust
+            melange build baker-rust.yaml "$@" --signing-key local-melange.rsa \
+              --env-file "build-$arch.env" --env-file build-common.env --namespace wolfi
+            melange test baker-rust.yaml "$@" --repository-append /work/packages --test-package-append wolfi-base
+          '
+      - name: Verify the signed APK in a clean Python-free wolfi-base image
+        run: |
+          docker run --rm -v "$PWD/packages:/repo:ro" -v "$PWD/local-melange.rsa.pub:/etc/apk/keys/local-melange.rsa.pub:ro" cgr.dev/chainguard/wolfi-base sh -ec '
+            apk add --no-cache --repository /repo baker-rust=0.2.1-r0
+            if command -v python || command -v python3; then exit 1; fi
+            baker-rust --version
+            cd /tmp
+            printf "[demo:template]\ntemplate=test.tpl\n[demo:variables]\nname=Wolfi\n" > test.cfg
+            echo "Hello {{ name }}" > test.tpl
+            baker-rust run --path test.cfg
+            test "$(cat test)" = "Hello Wolfi"
+          '
