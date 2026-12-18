@@ -34,7 +34,7 @@ jobs:
       - name: Verify the signed APK in a clean Python-free wolfi-base image
         run: |
           docker run --rm -v "$PWD/packages:/repo:ro" -v "$PWD/local-melange.rsa.pub:/etc/apk/keys/local-melange.rsa.pub:ro" cgr.dev/chainguard/wolfi-base sh -ec '
-            apk add --no-cache --repository /repo baker-rust=0.2.1-r0
+            apk add --no-cache --repository /repo baker-rust=0.2.2-r0
             if command -v python || command -v python3; then exit 1; fi
             baker-rust --version
             cd /tmp
